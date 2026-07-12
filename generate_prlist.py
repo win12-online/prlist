@@ -16,7 +16,8 @@ import urllib.request
 
 REPOSITORY = "win12-online/win12"
 API_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls?state=all&per_page=100"
-OUTPUT_PATH = Path("index.html")
+OUTPUT_DIR = Path("public")
+OUTPUT_PATH = OUTPUT_DIR / "index.html"
 REQUEST_HEADERS = {
     "Accept": "application/vnd.github.v3+json",
     "User-Agent": "win12-prlist-generator",
@@ -56,6 +57,8 @@ def main() -> None:
     if not html.strip():
         fail("Generated HTML is empty.")
 
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    (OUTPUT_DIR / ".nojekyll").touch()
     OUTPUT_PATH.write_text(html, encoding="utf-8")
 
 
