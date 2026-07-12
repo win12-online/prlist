@@ -14,14 +14,14 @@ import urllib.error
 import urllib.request
 
 
-REPOSITORY = "win12-online/win12"
-API_URL = f"https://api.github.com/repos/{REPOSITORY}/pulls?state=all&per_page=100"
-OUTPUT_DIR = Path("public")
-OUTPUT_PATH = OUTPUT_DIR / "index.html"
+ORG_NAME = "win12-online"
+OUTPUT_PATH = Path("index.html")
+REPO_PAGES_DIR = Path("repos")
 REQUEST_HEADERS = {
     "Accept": "application/vnd.github.v3+json",
     "User-Agent": "win12-prlist-generator",
 }
+EXCLUDED_REPOSITORIES = {"prlist", ".github", "win12-online.github.io"}
 FOOTER_LINKS = (
     ("Win12 Online", "https://win12-online.github.io/"),
     ("View source", "https://github.com/win12-online/prlist"),
@@ -50,21 +50,62 @@ class PullRequest:
         return "closed"
 
 
+@dataclass(frozen=True)
+class RepoPRs:
+    name: str
+    pull_requests: list[PullRequest]
+
+
 def main() -> None:
-    pull_requests = fetch_pull_requests()
-    html = render_html(pull_requests)
+    repo_names = fetch_repos(ORG_NAME)
+    if not repo_names:
+        fail("No repositories found in organization.")
 
-    if not html.strip():
-        fail("Generated HTML is empty.")
+    repo_prs_list: list[RepoPRs] = []
+    for repo_name in repo_names:
+        pull_requests = fetch_repo_prs(ORG_NAME, repo_name)
+        if pull_requests:
+            repo_prs_list.append(RepoPRs(name=repo_name, pull_requests=pull_requests))
 
-    OUTPUT_DIR.mkdir(exist_ok=True)
-    (OUTPUT_DIR / ".nojekyll").touch()
-    OUTPUT_PATH.write_text(html, encoding="utf-8")
+    if not repo_prs_list:
+        fail("No pull requests found across any repository.")
+
+    write_site(ORG_NAME, repo_prs_list)
 
 
-def fetch_pull_requests() -> list[PullRequest]:
+def write_site(org: str, repo_prs_list: list[RepoPRs]) -> None:
+    REPO_PAGES_DIR.mkdir(parents=True, exist_ok=True)
+    for path in REPO_PAGES_DIR.glob("*.html"):
+        path.unlink()
+
+    OUTPUT_PATH.write_text(render_index_html(org, repo_prs_list), encoding="utf-8")
+    for repo_prs in repo_prs_list:
+        repo_page_path(repo_prs.name).write_text(
+            render_repo_html(org, repo_prs),
+            encoding="utf-8",
+        )
+
+
+def fetch_repos(org: str) -> list[str]:
+    repos: list[dict[str, Any]] = []
+    next_url: Optional[str] = f"https://api.github.com/orgs/{org}/repos?per_page=100"
+
+    while next_url:
+        page_data, next_url = fetch_page(next_url)
+        repos.extend(page_data)
+
+    return sorted(
+        repo["name"]
+        for repo in repos
+        if repo["name"] not in EXCLUDED_REPOSITORIES and not repo.get("private")
+    )
+
+
+def fetch_repo_prs(org: str, repo: str) -> list[PullRequest]:
     pull_requests: list[PullRequest] = []
-    next_url: Optional[str] = API_URL
+    next_url: Optional[str] = (
+        f"https://api.github.com/repos/{org}/{repo}/pulls?state=all&per_page=100"
+    )
 
     while next_url:
         page_data, next_url = fetch_page(next_url)
@@ -83,7 +124,7 @@ def fetch_page(url: str) -> tuple[list[dict[str, Any]], Optional[str]]:
 
             data = json.loads(response.read().decode("utf-8"))
             if not isinstance(data, list):
-                fail("GitHub API response is not a pull request list.")
+                fail("GitHub API response is not a list.")
 
             return data, parse_next_link(response.headers.get("Link", ""))
     except urllib.error.HTTPError as error:
@@ -129,67 +170,151 @@ def parse_pull_request(item: dict[str, Any]) -> PullRequest:
     )
 
 
-def render_html(pull_requests: list[PullRequest]) -> str:
-    open_prs = sorted(
-        (pull_request for pull_request in pull_requests if pull_request.state == "open"),
-        key=lambda pull_request: pull_request.created_at or "",
-        reverse=True,
+def render_index_html(org: str, repo_prs_list: list[RepoPRs]) -> str:
+    total_open = sum(
+        1
+        for repo_prs in repo_prs_list
+        for pull_request in repo_prs.pull_requests
+        if pull_request.state == "open"
     )
-    closed_prs = sorted(
-        (pull_request for pull_request in pull_requests if pull_request.state == "closed"),
-        key=lambda pull_request: pull_request.closed_at or "",
-        reverse=True,
+    total_closed = sum(
+        1
+        for repo_prs in repo_prs_list
+        for pull_request in repo_prs.pull_requests
+        if pull_request.state == "closed"
     )
-    merged_count = sum(1 for pull_request in closed_prs if pull_request.merged_at)
+    total_merged = sum(
+        1
+        for repo_prs in repo_prs_list
+        for pull_request in repo_prs.pull_requests
+        if pull_request.merged_at
+    )
     updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    project_rows = "\n".join(render_project_row(repo_prs) for repo_prs in repo_prs_list)
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>{escape(REPOSITORY)} - Pull Requests</title>
-  <style>
-    body {{
-      font-family: monospace, sans-serif;
-      background: #fff;
-      color: #000;
-      margin: 20px;
-    }}
-    h1, h2 {{
-      font-weight: normal;
-    }}
-    table {{
-      border-collapse: collapse;
-      width: 100%;
-    }}
-    th, td {{
-      border: 1px solid #ccc;
-      padding: 4px 8px;
-      text-align: left;
-      vertical-align: top;
-    }}
-    th {{
-      background: #f0f0f0;
-    }}
-    a {{ color: #00f; }}
-    a:visited {{ color: #551a8b; }}
-    .state-open {{ color: #090; font-weight: bold; }}
-    .state-merged {{ color: #60b; font-weight: bold; }}
-    .state-closed {{ color: #c00; font-weight: bold; }}
-    p {{ margin: 8px 0; }}
-  </style>
+  <title>{escape(org)} - Pull Requests</title>
+{render_style()}
 </head>
 <body>
-  <h1>{escape(REPOSITORY)} - Pull Requests</h1>
-  <p>{len(open_prs)} Open / {len(closed_prs)} Closed ({merged_count} Merged) — Last updated (UTC): {escape(updated_at)}</p>
+  <h1>{escape(org)} - Pull Requests</h1>
+  <p>Total: {total_open} Open / {total_closed} Closed ({total_merged} Merged) across {len(repo_prs_list)} repos — Last updated (UTC): {escape(updated_at)}</p>
   {render_footer()}
-  <h2>Open PRs</h2>
+  <h2>Projects</h2>
+  <table>
+    <thead>
+      <tr><th>Project</th><th>Open</th><th>Closed</th><th>Merged</th></tr>
+    </thead>
+    <tbody>
+{project_rows}
+    </tbody>
+  </table>
+</body>
+</html>
+"""
+
+
+def render_project_row(repo_prs: RepoPRs) -> str:
+    open_count = sum(
+        1 for pull_request in repo_prs.pull_requests if pull_request.state == "open"
+    )
+    closed_count = sum(
+        1 for pull_request in repo_prs.pull_requests if pull_request.state == "closed"
+    )
+    merged_count = sum(1 for pull_request in repo_prs.pull_requests if pull_request.merged_at)
+    page_url = f"repos/{repo_prs.name}.html"
+
+    return (
+        "      <tr>\n"
+        f"        <td><a href=\"{escape(page_url, quote=True)}\">{escape(repo_prs.name)}</a></td>\n"
+        f"        <td>{open_count}</td>\n"
+        f"        <td>{closed_count}</td>\n"
+        f"        <td>{merged_count}</td>\n"
+        "      </tr>"
+    )
+
+
+def render_repo_html(org: str, repo_prs: RepoPRs) -> str:
+    open_prs = sorted(
+        (
+            pull_request
+            for pull_request in repo_prs.pull_requests
+            if pull_request.state == "open"
+        ),
+        key=lambda pull_request: pull_request.created_at or "",
+        reverse=True,
+    )
+    closed_prs = sorted(
+        (
+            pull_request
+            for pull_request in repo_prs.pull_requests
+            if pull_request.state == "closed"
+        ),
+        key=lambda pull_request: pull_request.closed_at or "",
+        reverse=True,
+    )
+    merged_count = sum(1 for pull_request in closed_prs if pull_request.merged_at)
+    repo_url = f"https://github.com/{org}/{repo_prs.name}"
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>{escape(org)}/{escape(repo_prs.name)} - Pull Requests</title>
+{render_style()}
+</head>
+<body>
+  <h1><a href="{escape(repo_url, quote=True)}">{escape(org)}/{escape(repo_prs.name)}</a> - Pull Requests</h1>
+  <p>{len(open_prs)} Open / {len(closed_prs)} Closed ({merged_count} Merged)</p>
+  {render_footer()}
+  <p><a href="../index.html">&larr; Back to projects</a></p>
+  <h3>Open PRs</h3>
 {render_table(open_prs)}
-  <h2>Closed PRs</h2>
+  <h3>Closed PRs</h3>
 {render_table(closed_prs)}
 </body>
 </html>
 """
+
+
+def render_style() -> str:
+    return """  <style>
+    body {
+      font-family: monospace, sans-serif;
+      background: #fff;
+      color: #000;
+      margin: 20px;
+    }
+    h1, h2, h3 {
+      font-weight: normal;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 4px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f0f0;
+    }
+    a { color: #00f; }
+    a:visited { color: #551a8b; }
+    .state-open { color: #090; font-weight: bold; }
+    .state-merged { color: #60b; font-weight: bold; }
+    .state-closed { color: #c00; font-weight: bold; }
+    p { margin: 8px 0; }
+  </style>"""
+
+
+def repo_page_path(repo_name: str) -> Path:
+    return REPO_PAGES_DIR / f"{repo_name}.html"
 
 
 def render_table(pull_requests: Iterable[PullRequest]) -> str:
