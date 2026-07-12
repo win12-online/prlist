@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from html import escape
 import json
 from pathlib import Path
@@ -129,7 +129,7 @@ def render_html(pull_requests: list[PullRequest]) -> str:
         reverse=True,
     )
     merged_count = sum(1 for pull_request in closed_prs if pull_request.merged_at)
-    updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    updated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -169,12 +169,12 @@ def render_html(pull_requests: list[PullRequest]) -> str:
 </head>
 <body>
   <h1>{escape(REPOSITORY)} - Pull Requests</h1>
-  <p>{len(open_prs)} Open / {len(closed_prs)} Closed ({merged_count} Merged) — Last updated: {escape(updated_at)}</p>
+  <p>{len(open_prs)} Open / {len(closed_prs)} Closed ({merged_count} Merged) — Last updated (UTC): {escape(updated_at)}</p>
+  {render_footer()}
   <h2>Open PRs</h2>
 {render_table(open_prs)}
   <h2>Closed PRs</h2>
 {render_table(closed_prs)}
-  {render_footer()}
 </body>
 </html>
 """
