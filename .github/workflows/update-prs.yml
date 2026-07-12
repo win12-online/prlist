@@ -16,6 +16,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Generate PR list page
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 generate_prlist.py
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any, Iterable, Optional
@@ -70,7 +71,7 @@ def fetch_pull_requests() -> list[PullRequest]:
 
 
 def fetch_page(url: str) -> tuple[list[dict[str, Any]], Optional[str]]:
-    request = urllib.request.Request(url, headers=REQUEST_HEADERS)
+    request = urllib.request.Request(url, headers=request_headers())
 
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -89,6 +90,14 @@ def fetch_page(url: str) -> tuple[list[dict[str, Any]], Optional[str]]:
         fail(f"GitHub API request failed: {error}")
     except json.JSONDecodeError as error:
         fail(f"Failed to parse GitHub API response: {error}")
+
+
+def request_headers() -> dict[str, str]:
+    headers = dict(REQUEST_HEADERS)
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 
 def parse_next_link(link_header: str) -> Optional[str]:
