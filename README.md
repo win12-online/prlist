@@ -1,6 +1,6 @@
 # prlist
-
-> **Note:** The organization's GitHub PR list **has been restored**, and this page is now **read-only**.
+>[!NOTE]
+>  The organization's GitHub PR list **has been restored**, and this page is now **read-only**.
 
 [![code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Update PR List](https://github.com/win12-online/prlist/actions/workflows/update-prs.yml/badge.svg)](https://github.com/win12-online/prlist/actions/workflows/update-prs.yml)
