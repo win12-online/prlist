@@ -28,6 +28,7 @@ FOOTER_LINKS = (
     ("Report an issue", "https://github.com/win12-online/prlist/issues/new"),
 )
 FOOTER_SEPARATOR = " | "
+NOTICE_HTML = "The organization's GitHub PR list <strong>has been restored</strong>, and this page is now <strong>read-only</strong>."
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ def render_index_html(org: str, repo_prs_list: list[RepoPRs]) -> str:
 </head>
 <body>
   <h1>{escape(org)} - Pull Requests</h1>
+  {render_notice()}
   <p>Total: {total_open} Open / {total_closed} Closed ({total_merged} Merged) across {len(repo_prs_list)} repos — Last updated (UTC): {escape(updated_at)}</p>
   {render_footer()}
   <h2>Projects</h2>
@@ -268,6 +270,7 @@ def render_repo_html(org: str, repo_prs: RepoPRs) -> str:
 </head>
 <body>
   <h1><a href="{escape(repo_url, quote=True)}">{escape(org)}/{escape(repo_prs.name)}</a> - Pull Requests</h1>
+  {render_notice()}
   <p>{len(open_prs)} Open / {len(closed_prs)} Closed ({merged_count} Merged)</p>
   {render_footer()}
   <p><a href="../index.html">&larr; Back to projects</a></p>
@@ -310,6 +313,17 @@ def render_style() -> str:
     .state-merged { color: #60b; font-weight: bold; }
     .state-closed { color: #c00; font-weight: bold; }
     p { margin: 8px 0; }
+    .notice-banner {
+      display: flex;
+      align-items: center;
+      background: #e0e0e0;
+      border: 2px solid #d52a2a;
+      padding: 12px 16px;
+      margin: 12px 0;
+    }
+    .notice-text strong {
+      font-weight: bold;
+    }
   </style>"""
 
 
@@ -363,6 +377,15 @@ def render_closed_date(pull_request: PullRequest) -> str:
     if pull_request.closed_at:
         return escape(format_date(pull_request.closed_at))
     return "-"
+
+
+def render_notice() -> str:
+    return (
+        '<div class="notice-banner">\n'
+        '    <div class="notice-text"><strong>Note:</strong> '
+        f"{NOTICE_HTML}</div>\n"
+        "  </div>"
+    )
 
 
 def render_footer() -> str:
